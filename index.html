@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.0<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.1<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -135,8 +135,9 @@ function candidateCuts(r,axis){
  if(coords.length){for(const q of [.15,.3,.5,.7,.85])values.push(coords[Math.min(coords.length-1,Math.floor((coords.length-1)*q))])}
  const seen=new Set();return values.filter(v=>{const key=v.toFixed(3);if(v<=lo+2||v>=hi-2||seen.has(key))return false;seen.add(key);return true});
 }
-const regions=[];
+const regions=[];let partitionNodes=0;
 function partition(r,depthLevel=0){
+ if(++partitionNodes>900)throw Error('Die Geometrie ist für eine automatische Segmentierung zu komplex. Bitte Skalierung oder Druckbettmaße anpassen.');
  const clipped=clipRegion(r);if(!clipped)return;
  const b=clipped.bounds;
  if((b.w<=ax&&b.h<=ay)||(b.w<=ay&&b.h<=ax)){regions.push({rect:r,clipped});return}
@@ -195,28 +196,52 @@ function addConnector(name,geo){
 }
 if(joint==='dowel'||joint==='strap'){
  const cuts=new Map(segments.map(s=>[s,[]])),pitch=55,edge=24;let jointCountX=0,jointCountY=0;
+ const pointInRing=(x,y,ring)=>{let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>y)!==(b[1]>y))&&(x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]))inside=!inside}return inside};
+ const pointInMaterial=(x,y)=>polys.some(mp=>mp.some(poly=>pointInRing(x,y,poly[0])&&!poly.slice(1).some(h=>pointInRing(x,y,h))));
+ const connectorFits=(axis,boundary,center,kind,signA,signB)=>{
+  if(kind==='dowel'){
+   const clearance=5.8;if(depth<2*clearance+1.5)return false;
+   for(const sign of [signA,signB])for(const along of [1.5,5,8.5])for(let n=0;n<16;n++){
+    const angle=2*Math.PI*n/16,offset=Math.sin(angle)*clearance;
+    const x=axis==='x'?boundary+sign*along:center+Math.cos(angle)*clearance;
+    const y=axis==='x'?center+offset:boundary+sign*along;
+    if(!pointInMaterial(x,y))return false;
+   }
+   return true;
+  }
+  if(depth<3.6)return false;
+  for(const u of [-.85,-.4,0,.4,.85])for(const v of [-.9,-.6,-.3,0,.3,.6,.9]){
+   const x=axis==='x'?boundary+u*8:center+v*21;
+   const y=axis==='x'?center+v*21:boundary+u*8;
+   if(!pointInMaterial(x,y))return false;
+  }
+  return true;
+ };
  const addJoint=(a,b,axis,boundary,center,length)=>{
   if(!a||!b)return;const usable=length-2*edge;if(usable<12)return;const count=Math.max(1,Math.floor(usable/pitch)+1);
   for(let n=0;n<count;n++){
    const along=center-length/2+edge+(count===1?usable/2:n*usable/(count-1));
    const x=axis==='x'?boundary:along,y=axis==='y'?boundary:along,z=depth/2;
+   const boxA=new THREE.Box3().setFromObject(a.group),boxB=new THREE.Box3().setFromObject(b.group);
+   const centerA=boxA.getCenter(new THREE.Vector3()),centerB=boxB.getCenter(new THREE.Vector3());
+   const signA=Math.sign((axis==='x'?centerA.x:centerA.y)-boundary),signB=Math.sign((axis==='x'?centerB.x:centerB.y)-boundary);
+   if(!signA||!signB||signA===signB)continue;
+   if(!connectorFits(axis,boundary,along,joint,signA,signB))continue;
    if(axis==='x')jointCountX++;else jointCountY++;
    if(joint==='dowel'){
     const half=10.4,r=4.2,overlap=.4;
     // Der Fräser muss die Trennfläche leicht überragen. Ein exakt bündiges Ende
     // kann beim CSG eine dünne Abschlussfläche stehen lassen, die wie eine Füllung wirkt.
-    const boxA=new THREE.Box3().setFromObject(a.group),boxB=new THREE.Box3().setFromObject(b.group);
-    const centerA=boxA.getCenter(new THREE.Vector3()),centerB=boxB.getCenter(new THREE.Vector3());
-    const signA=Math.sign((axis==='x'?centerA.x:centerA.y)-boundary),signB=Math.sign((axis==='x'?centerB.x:centerB.y)-boundary);
-    if(!signA||!signB||signA===signB)throw Error('Segmentposition an der Passstift-Schnittkante ist nicht eindeutig.');
     const cutterLength=half+overlap;
     cuts.get(a).push(worldCylinder(r,cutterLength,x+(axis==='x'?signA*(half/2):0),y+(axis==='y'?signA*(half/2):0),z,axis));
     cuts.get(b).push(worldCylinder(r,cutterLength,x+(axis==='x'?signB*(half/2):0),y+(axis==='y'?signB*(half/2):0),z,axis));
     addConnector('passstift_'+String(connectorParts.length+1).padStart(2,'0'),worldCylinder(3.85,19.8,0,0,0,axis));
    }else{
     const across=16,alongSize=42,recess=1.6;
-    cuts.get(a).push(worldBox(across,alongSize,recess,x,y,recess/2));
-    cuts.get(b).push(worldBox(across,alongSize,recess,x,y,recess/2));
+    const pocket=axis==='x'?worldBox(across,alongSize,recess,x,y,recess/2):worldBox(alongSize,across,recess,x,y,recess/2);
+    const pocketB=pocket.clone();
+    cuts.get(a).push(pocket);
+    cuts.get(b).push(pocketB);
     const plateGeo=axis==='x'?new THREE.BoxGeometry(across-.4,alongSize-.4,1.35):new THREE.BoxGeometry(alongSize-.4,across-.4,1.35);
     addConnector('klebeplatte_'+String(connectorParts.length+1).padStart(2,'0'),plateGeo);
    }
