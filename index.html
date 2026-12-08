@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.7<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.8<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -173,7 +173,8 @@ if(connectorParts.length){
  let extraPlate=null;
  for(const seg of connectorParts){
   let sw=seg.w,sh=seg.h,rot=false;if(sw>ax||sh>ay){if(sh<=ax&&sw<=ay){[sw,sh]=[sh,sw];rot=true}else throw Error('Ein Verbindungsteil passt nicht auf das Druckbett.')}
-  if(!extraPlate||extraPlate.x+sw>bx-margin){extraPlate={items:[],x:margin,y:margin,row:0};plates.push(extraPlate)}
+  if(!extraPlate){extraPlate={items:[],x:margin,y:margin,row:0};plates.push(extraPlate)}
+  if(extraPlate.x+sw>bx-margin){extraPlate.x=margin;extraPlate.y+=extraPlate.row+gap;extraPlate.row=0}
   if(extraPlate.y+sh>by-margin){extraPlate={items:[],x:margin,y:margin,row:0};plates.push(extraPlate)}
   extraPlate.items.push({seg,x:extraPlate.x,y:extraPlate.y,w:sw,h:sh,rot});extraPlate.x+=sw+gap;extraPlate.row=Math.max(extraPlate.row,sh);
  }
