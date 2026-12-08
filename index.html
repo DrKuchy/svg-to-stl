@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.9<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.3.0<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -71,6 +71,7 @@ import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import polygonClipping from 'https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/+esm';
+import * as poly2triModule from 'https://cdn.jsdelivr.net/npm/poly2tri@1.5.0/+esm';
 import JSZip from 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm';
 
 const $=id=>document.getElementById(id);
@@ -221,6 +222,58 @@ function shapeFromPolygon(mp){
  }
  return shape;
 }
+
+function createRobustExtrusion(mp,depth){
+ const P2T=poly2triModule.default||poly2triModule;
+ if(!P2T?.SweepContext||!P2T?.Point)throw Error('Die robuste Triangulationsbibliothek konnte nicht initialisiert werden.');
+ const outer=cleanRing(mp[0],true);
+ if(outer.length<3)throw Error('Die Außenkontur ist nach der Bereinigung ungültig.');
+ const holes=[];
+ for(let i=1;i<mp.length;i++){
+  const h=cleanRing(mp[i],false);
+  if(h.length>=3)holes.push(h);
+ }
+ const toPoints=ring=>ring.map(p=>new P2T.Point(p.x,p.y));
+ let sweep;
+ try{
+  sweep=new P2T.SweepContext(toPoints(outer));
+  for(const hole of holes)sweep.addHole(toPoints(hole));
+  sweep.triangulate();
+ }catch(err){
+  throw Error('Die Konturen konnten mit der robusten constrained-Delaunay-Triangulation nicht verarbeitet werden: '+err.message);
+ }
+ const triangles=sweep.getTriangles();
+ if(!triangles?.length)throw Error('Die robuste Triangulation hat keine Flächendreiecke erzeugt.');
+ const vertices=[];
+ const push=(p,z)=>vertices.push(p.x,p.y,z);
+ for(const triangle of triangles){
+  const pts=triangle.getPoints().map(p=>({x:p.x,y:p.y}));
+  if(pts.length!==3)continue;
+  const cross=(pts[1].x-pts[0].x)*(pts[2].y-pts[0].y)-(pts[1].y-pts[0].y)*(pts[2].x-pts[0].x);
+  if(Math.abs(cross)<1e-10)continue;
+  const top=cross>0?pts:[pts[0],pts[2],pts[1]];
+  const bottom=[top[0],top[2],top[1]];
+  for(const p of top)push(p,depth);
+  for(const p of bottom)push(p,0);
+ }
+ // Geschlossene Mantelflächen direkt aus den bereinigten Begrenzungsringen.
+ // Die Ringorientierung ist außen CW und innen CCW; dieselbe Seitenwindung
+ // zeigt damit bei Außen- und Lochwänden jeweils aus dem Material heraus.
+ for(const ring of [outer,...holes]){
+  for(let i=0;i<ring.length;i++){
+   const a=ring[i],b=ring[(i+1)%ring.length];
+   vertices.push(a.x,a.y,0,a.x,a.y,depth,b.x,b.y,depth);
+   vertices.push(a.x,a.y,0,b.x,b.y,depth,b.x,b.y,0);
+  }
+ }
+ if(vertices.length<36)throw Error('Die erzeugte Extrusion enthält zu wenige Dreiecke.');
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ geometry.computeVertexNormals();
+ geometry.computeBoundingBox();geometry.computeBoundingSphere();
+ return geometry;
+}
+
 function validateShapeTriangulation(shape){
  const extracted=shape.extractPoints(1),contour=extracted.shape,holes=extracted.holes;
  const triangles=THREE.ShapeUtils.triangulateShape(contour,holes);
@@ -247,9 +300,7 @@ function build(){try{
  const material=new THREE.MeshStandardMaterial({color:0x65c5a5,metalness:.18,roughness:.55,side:THREE.DoubleSide});
  const sx=d.w/d.vb[2]*scale,sy=d.h/d.vb[3]*scale;
  for(const polygon of polygons){
-  const shape=shapeFromPolygon(polygon);if(!shape)continue;
-  validateShapeTriangulation(shape);
-  const geometry=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:1});
+  const geometry=createRobustExtrusion(polygon,depth);
   // svgToSolidPolygons liefert bereits vollständig in Millimetern skalierte Koordinaten.
   // Eine zweite Skalierung würde die XY-Geometrie gegenüber der Extrusionshöhe verfälschen.
   geometry.computeVertexNormals();modelGroup.add(new THREE.Mesh(geometry,material));
@@ -323,9 +374,8 @@ plannedFiles=[];const exporter=new STLExporter(),mat=new THREE.MeshStandardMater
 const segments=[];
 for(const region of regions){
  const {x0,y0,x1,y1}=region.rect,g=new THREE.Group();
- for(const mp of region.clipped.polys){const shape=shapeFromPolygon(mp);if(!shape)continue;
-  validateShapeTriangulation(shape);
-  const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:1});geo.translate(-x0,-y0,0);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,mat))
+ for(const mp of region.clipped.polys){
+  const geo=createRobustExtrusion(mp,depth);geo.translate(-x0,-y0,0);g.add(new THREE.Mesh(geo,mat))
  }
  if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w:region.clipped.bounds.w,h:region.clipped.bounds.h,x0,y0,x1,y1})}
 }
