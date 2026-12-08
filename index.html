@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.6<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.7<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -95,6 +95,36 @@ function fitCamera(obj){const b=new THREE.Box3().setFromObject(obj),s=b.getSize(
 function setStatus(msg,kind=''){ $('status').textContent=msg;$('status').className='status '+kind}
 async function loadFile(file){if(!file)return;if(!file.name.toLowerCase().endsWith('.svg')){setStatus('Bitte eine SVG-Datei auswählen.','error');return}try{currentSvg=await file.text();const d=readDimensions(currentSvg);physical={w:d.w,h:d.h,vb:d.vb};originalName=file.name.replace(/\.svg$/i,'');$('filename').textContent=file.name;$('width').value=d.w.toFixed(3);$('height').value=d.h.toFixed(3);$('build').disabled=false;$('export').disabled=true;setStatus('SVG geladen. Extrusionshöhe einstellen und Modell erstellen.','ok');build()}catch(e){setStatus(e.message,'error')}}
 function insidePolygon(point,polygon){let inside=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];if(((a.y>point.y)!==(b.y>point.y))&&(point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x))inside=!inside}return inside}
+function pointInRingXY(point,ring){
+ let inside=false;
+ for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+  const a=ring[i],b=ring[j];
+  if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;
+ }
+ return inside;
+}
+function orientation2D(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])}
+function segmentsIntersect2D(a,b,c,d,eps){
+ const o1=orientation2D(a,b,c),o2=orientation2D(a,b,d),o3=orientation2D(c,d,a),o4=orientation2D(c,d,b);
+ if(((o1>eps&&o2< -eps)||(o1< -eps&&o2>eps))&&((o3>eps&&o4< -eps)||(o3< -eps&&o4>eps)))return true;
+ const on=(p,q,r,o)=>Math.abs(o)<=eps&&q[0]>=Math.min(p[0],r[0])-eps&&q[0]<=Math.max(p[0],r[0])+eps&&q[1]>=Math.min(p[1],r[1])-eps&&q[1]<=Math.max(p[1],r[1])+eps;
+ return on(a,c,b,o1)||on(a,d,b,o2)||on(c,a,d,o3)||on(c,b,d,o4);
+}
+function ringsIntersect2D(a,b){
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const p of [...a,...b]){minX=Math.min(minX,p[0]);minY=Math.min(minY,p[1]);maxX=Math.max(maxX,p[0]);maxY=Math.max(maxY,p[1])}
+ const eps=Math.max(1e-10,Math.hypot(maxX-minX,maxY-minY)*1e-10);
+ for(let i=0;i<a.length-1;i++)for(let j=0;j<b.length-1;j++)if(segmentsIntersect2D(a[i],a[i+1],b[j],b[j+1],eps))return true;
+ return false;
+}
+function ringStrictlyInside2D(inner,outer){
+ if(inner.length<4||outer.length<4)return false;
+ for(let i=0;i<inner.length-1;i++){
+  const p=inner[i],next=inner[i+1],mid=[(p[0]+next[0])*.5,(p[1]+next[1])*.5];
+  if(!pointInRingXY(p,outer)||!pointInRingXY(mid,outer))return false;
+ }
+ return !ringsIntersect2D(inner,outer);
+}
 function svgToSolidPolygons(d,scale,curveSegments=96){
  const parsed=new SVGLoader().parse(currentSvg),solid=[],cutouts=[];
  const convert=(shape)=>{
@@ -113,6 +143,19 @@ function svgToSolidPolygons(d,scale,curveSegments=96){
   }
  }
  if(!solid.length)return [];
+ // Häufiger CAD-Fall: eine Außenkontur mit mehreren vollständig innenliegenden
+ // Bohrungen/Aussparungen. Diese direkt als Shape-Holes übernehmen. Das vermeidet
+ // eine unnötige globale Boolean-Differenz, die bei sehr kleinen Bohrungen und
+ // langen, stark gekrümmten Konturen numerische Sliver erzeugen kann.
+ if(solid.length===1&&solid[0].length===1&&cutouts.length){
+  const outer=solid[0][0],holes=cutouts.map(p=>p?.[0]?.[0]).filter(Boolean);
+  const contained=holes.length===cutouts.length&&holes.every(h=>ringStrictlyInside2D(h,outer));
+  let disjoint=contained;
+  if(disjoint)for(let i=0;i<holes.length&&disjoint;i++)for(let j=i+1;j<holes.length;j++){
+   if(ringsIntersect2D(holes[i],holes[j])||pointInRingXY(holes[i][0],holes[j])||pointInRingXY(holes[j][0],holes[i])){disjoint=false;break}
+  }
+  if(disjoint)return [[outer,...holes]];
+ }
  let result;
  try{result=solid.length===1?solid[0]:polygonClipping.union(...solid);if(cutouts.length){const holes=cutouts.length===1?cutouts[0]:polygonClipping.union(...cutouts);result=polygonClipping.difference(result,holes)}}
  catch(err){throw Error('Die SVG-Konturen überschneiden sich fehlerhaft oder enthalten ungültige Pfade. Bitte die SVG-Pfade im Vektorprogramm reparieren. Details: '+err.message)}
