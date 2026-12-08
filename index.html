@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.13<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.14<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -108,8 +108,12 @@ if(depth>bz)throw Error('Die Plattendicke überschreitet die maximale Druckhöhe
 const W=d.w*scale,H=d.h*scale,ax=bx-2*margin,ay=by-2*margin;if(ax<=0||ay<=0)throw Error('Kein nutzbarer Druckbereich.');
 let best=null;for(let nx=2;nx<=40;nx++)for(let ny=2;ny<=40;ny++){const w=W/nx,h=H/ny;if(w<=ax&&h<=ay){const score=nx*ny*100000+Math.abs(w-h);if(!best||score<best.score)best={nx,ny,w,h,score}}}
 if(!best)throw Error('Mit diesen Druckbettmaßen ist keine sichere Segmentierung möglich.');
-const {nx,ny,w,h}=best,parsed=new SVGLoader().parse(currentSvg),polys=[];
-for(const p of parsed.paths){const fill=p.userData?.style?.fill;if(!fill||fill==='none')continue;const col=new THREE.Color(fill);if((col.r+col.g+col.b)/3>.88)continue;for(const sh of SVGLoader.createShapes(p)){const ep=sh.extractPoints(16),conv=a=>a.map(v=>[(v.x-d.vb[0])*d.w/d.vb[2]*scale,(v.y-d.vb[1])*d.h/d.vb[3]*scale]);const outer=conv(ep.shape);if(outer.length<3)continue;const rings=[outer.concat([outer[0]])];for(const hole of ep.holes){const hp=conv(hole);if(hp.length>2)rings.push(hp.concat([hp[0]]))}polys.push([rings])}}
+const {nx,ny,w,h}=best,parsed=new SVGLoader().parse(currentSvg),solidRecords=[],whiteCutouts=[];
+ const toPoly=(sh)=>{const ep=sh.extractPoints(16),conv=a=>a.map(v=>[(v.x-d.vb[0])*d.w/d.vb[2]*scale,(v.y-d.vb[1])*d.h/d.vb[3]*scale]),outer=conv(ep.shape);if(outer.length<3)return null;const rings=[outer.concat([outer[0]])];for(const hole of ep.holes){const hp=conv(hole);if(hp.length>2)rings.push(hp.concat([hp[0]]))}return {polygon:[rings],outer:ep.shape.map(v=>new THREE.Vector2((v.x-d.vb[0])*d.w/d.vb[2]*scale,(v.y-d.vb[1])*d.h/d.vb[3]*scale))}};
+ for(const p of parsed.paths){const fill=p.userData?.style?.fill;if(!fill||fill==='none')continue;const col=new THREE.Color(fill);for(const sh of SVGLoader.createShapes(p)){const item=toPoly(sh);if(!item)continue;if((col.r+col.g+col.b)/3>.88)whiteCutouts.push(item);else solidRecords.push({...item,geometry:item.polygon})}}
+ // Weiße Pfade wie in der Hauptvorschau als echte Aussparungen von der umschließenden Fläche abziehen.
+ for(const hole of whiteCutouts){const probe=hole.outer[Math.floor(hole.outer.length/2)],parent=solidRecords.filter(s=>insidePolygon(probe,s.outer)).sort((a,b)=>a.outer.length-b.outer.length)[0];if(parent){try{parent.geometry=polygonClipping.difference(parent.geometry,hole.polygon)}catch(err){throw Error('Eine weiße SVG-Bohrung konnte beim Segmentieren nicht ausgeschnitten werden: '+err.message)}}}
+ const polys=solidRecords.flatMap(s=>s.geometry).filter(poly=>poly?.length);
 if(!polys.length)throw Error('Keine gefüllten SVG-Flächen gefunden.');
 plannedFiles=[];const exporter=new STLExporter(),mat=new THREE.MeshStandardMaterial({color:0x65c5a5,side:THREE.DoubleSide});
 const segments=[];
