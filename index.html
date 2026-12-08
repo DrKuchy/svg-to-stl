@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.2<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.3<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -261,7 +261,7 @@ if(joint==='dowel'||joint==='strap'){
    if(length>2*edge){const center=-W/2+(lo+hi)/2;addJoint(top,bottom,'y',H/2-boundary,center,length)}
   }
  }
- if(joint==='dowel'&&jointCountY===0)throw Error('Keine oben/unten-Passstiftpositionen gefunden. Die Y-Schnittkanten konnten nicht verarbeitet werden.');
+ if(joint==='dowel'&&jointCountX+jointCountY===0)throw Error('Es wurde keine ausreichend große, materialstarke Schnittkante für einen sicheren Passstift gefunden. Prüfe Segmentierung und Wandstärke oder wähle eine andere Verbindung.');
  for(const [seg,cutters] of cuts)subtractFromSegment(seg,cutters);
 }else if(joint!=='none'){throw Error('Diese Verbindungsart ist noch nicht geometrisch verfügbar. Bitte Passstifte oder Rückseiten-Klebeverbinder wählen.')}
 if(connectorParts.length){
