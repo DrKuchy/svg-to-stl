@@ -29,13 +29,18 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.3.8<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.3.9<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
 <label class="drop" id="drop"><strong>SVG hier ablegen</strong><small>oder klicken, um eine Datei auszuwählen</small><input id="file" type="file" accept="*/*"></label>
 <div id="filename" class="status">Noch keine Datei geladen.</div>
 <div class="section-title">2 · Abmessungen</div>
+<div>
+<label for="curveQuality">Kurvenauflösung: <b id="curveQualityValue">96</b> Segmente je Kurve</label>
+<input id="curveQuality" type="range" min="4" max="256" step="4" value="96" style="width:100%;accent-color:#65c5a5">
+<div class="status">Links: schneller und kantiger · Rechts: glatter, aber rechenintensiver</div>
+</div>
 <div class="row"><div><label for="thickness">Extrusionshöhe (mm)</label><input id="thickness" type="number" min="0.1" max="500" step="0.05" value="19.05"></div><div><label for="scale">Skalierung (%)</label><input id="scale" type="number" min="0.1" max="10000" step="1" value="100"></div></div>
 <div class="row"><div><label for="width">SVG-Breite (mm)</label><input id="width" type="number" readonly placeholder="–"></div><div><label for="height">SVG-Höhe (mm)</label><input id="height" type="number" readonly placeholder="–"></div></div>
 <button id="build" disabled>3D-Modell erstellen / aktualisieren</button>
@@ -351,7 +356,7 @@ function build(){try{
  modelGroup.visible=true;previewLayer.visible=false;
  const d=readDimensions(currentSvg),depth=Number($('thickness').value),scale=Number($('scale').value)/100;
  if(!(depth>0&&Number.isFinite(depth)&&scale>0&&Number.isFinite(scale)))throw Error('Bitte gültige positive Maße eingeben.');
- const polygons=svgToSolidPolygons(d,scale,96);
+ const polygons=svgToSolidPolygons(d,scale,Number($('curveQuality').value));
  if(!polygons.length)throw Error('Keine gültigen gefüllten SVG-Flächen gefunden. Nur offene Linien ohne Füllung können nicht extrudiert werden.');
  clearModel();modelGroup.position.set(0,0,0);modelGroup.rotation.set(0,0,0);
  const material=new THREE.MeshStandardMaterial({color:0x65c5a5,metalness:.18,roughness:.55,side:THREE.DoubleSide});
@@ -379,7 +384,7 @@ if([depth,scale,bx,by,bz].some(v=>!Number.isFinite(v)||v<=0)||margin<0||gap<0)th
 if(depth>bz)throw Error('Die Plattendicke überschreitet die maximale Druckhöhe.');
 const W=d.w*scale,H=d.h*scale,ax=bx-2*margin,ay=by-2*margin;
 if(ax<=0||ay<=0)throw Error('Kein nutzbarer Druckbereich.');
-const polys=svgToSolidPolygons(d,scale,96);
+const polys=svgToSolidPolygons(d,scale,Number($('curveQuality').value));
 if(!polys.length)throw Error('Keine gefüllten SVG-Flächen gefunden.');
 const rectPoly=r=>[[[r.x0,r.y0],[r.x1,r.y0],[r.x1,r.y1],[r.x0,r.y1],[r.x0,r.y0]]];
 function clipRegion(r){
@@ -552,6 +557,8 @@ function changePlate(delta){if(!plannedPlates.length)return;activePlate=Math.max
 async function downloadPlan(){if(!plannedFiles.length)return;try{const zip=new JSZip();for(const f of plannedFiles)zip.file(f.name,f.blob);const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(originalName||'svg')+'_druckpaket.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1200)}catch(e){$('planStatus').textContent='ZIP-Export fehlgeschlagen: '+e.message}}
 function exportStl(){if(!model)return;try{const exporter=new STLExporter();const data=exporter.parse(modelGroup,{binary:true});const blob=new Blob([data],{type:'application/sla'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(originalName||'part')+'.stl';a.click();URL.revokeObjectURL(url);setStatus('STL exportiert. Im Slicer Maße und Geometrie kontrollieren.','ok')}catch(e){setStatus('STL-Export fehlgeschlagen: '+e.message,'error')}}
 const jointDescriptions={strap:'<b>Rückseiten-Klebeverbinder:</b> Erzeugt passende flache Taschen auf der Unterseite beider angrenzender Segmente und separate Klebeplatten. Anzahl und Position werden anhand der Schnittkantenlänge berechnet.',dowel:'<b>Passstifte:</b> Erzeugt passende Bohrungen in beiden angrenzenden Segmenten sowie separate Passstifte. Anzahl und Position richten sich nach der Länge gemeinsamer Schnittkanten. Die Stifte werden auf zusätzlichen Druckplatten angeordnet.',tongue:'<b>Nut und Feder:</b> Eine längliche Feder greift in eine passende Nut des Gegenstücks. Das kann die Ausrichtung verbessern und die Stoßstelle stabilisieren. Beide Gegenstücke benötigen eine maßhaltige Nut-/Feder-Geometrie samt Druckspiel; die Vorlage ist 40 × 8 × 6 mm.',dovetail:'<b>Schwalbenschwanz:</b> Eine trapezförmige Verbindung wird seitlich in eine passende Gegenkontur eingeschoben und kann dadurch gegen Auseinanderziehen sichern. Benötigt eine exakt passende, meist in Einschubrichtung offene Gegenform; Drucktoleranzen und Montageweg beachten. Die Vorlage ist ein separates Profil.',screw:'<b>Schraublaschen:</b> Laschen mit Schraubenloch werden an den Bauteilen befestigt und verschraubt. Erfordert passende Laschenpositionen, Schrauben-/Mutternauswahl und ausreichende Wandstärke; Bohrungen und Befestigungspunkte sind nicht automatisch in die Segmente integriert. Vorlage: 30 × 16 × 4 mm mit Ø 7 mm Loch.',none:'<b>Ohne Verbinder:</b> Es werden keine zusätzlichen Verbinder-STLs erzeugt. Die Segmente bleiben getrennte Teile und müssen anderweitig verbunden werden, zum Beispiel durch eine separat geplante Klebe- oder Verschraubungslösung.'};function updateJointInfo(){$('jointInfo').innerHTML=jointDescriptions[$('joint').value]||''}$('joint').addEventListener('change',updateJointInfo);updateJointInfo();
+$('curveQuality').addEventListener('input',e=>{$('curveQualityValue').textContent=e.target.value});
+$('curveQuality').addEventListener('change',()=>{if(currentSvg)build()});
 $('file').addEventListener('change',e=>loadFile(e.target.files[0]));$('drop').addEventListener('click',e=>{if(e.target.tagName!=='INPUT')$('file').click()});$('drop').addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('drag')});$('drop').addEventListener('dragleave',()=>$('drop').classList.remove('drag'));$('drop').addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('drag');loadFile(e.dataTransfer.files[0])});$('build').addEventListener('click',build);$('export').addEventListener('click',exportStl);$('thickness').addEventListener('change',()=>{if(currentSvg)build()});$('scale').addEventListener('change',()=>{if(currentSvg)build()});$('reset').addEventListener('click',()=>{if(model)fitCamera(modelGroup)});$('plan').addEventListener('click',planPrint);$('downloadAll').addEventListener('click',downloadPlan);$('prevPlate').addEventListener('click',()=>changePlate(-1));$('nextPlate').addEventListener('click',()=>changePlate(1));$('segmentSelect').addEventListener('change',e=>{activeSegment=Number(e.target.value);renderPlanPreview()});
 </script>
 </body></html>
