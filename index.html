@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.7<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.8<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -117,6 +117,21 @@ function ringsIntersect2D(a,b){
  for(let i=0;i<a.length-1;i++)for(let j=0;j<b.length-1;j++)if(segmentsIntersect2D(a[i],a[i+1],b[j],b[j+1],eps))return true;
  return false;
 }
+function ringSelfIntersects2D(ring){
+ if(!ring||ring.length<4)return true;
+ const n=ring.length-1;
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const p of ring){minX=Math.min(minX,p[0]);minY=Math.min(minY,p[1]);maxX=Math.max(maxX,p[0]);maxY=Math.max(maxY,p[1])}
+ const eps=Math.max(1e-10,Math.hypot(maxX-minX,maxY-minY)*1e-10);
+ for(let i=0;i<n;i++){
+  const a=ring[i],b=ring[i+1];
+  for(let j=i+1;j<n;j++){
+   if(j===i+1||(i===0&&j===n-1))continue;
+   if(segmentsIntersect2D(a,b,ring[j],ring[j+1],eps))return true;
+  }
+ }
+ return false;
+}
 function ringStrictlyInside2D(inner,outer){
  if(inner.length<4||outer.length<4)return false;
  for(let i=0;i<inner.length-1;i++){
@@ -149,7 +164,9 @@ function svgToSolidPolygons(d,scale,curveSegments=96){
  // langen, stark gekrümmten Konturen numerische Sliver erzeugen kann.
  if(solid.length===1&&solid[0].length===1&&cutouts.length){
   const outer=solid[0][0],holes=cutouts.map(p=>p?.[0]?.[0]).filter(Boolean);
-  const contained=holes.length===cutouts.length&&holes.every(h=>ringStrictlyInside2D(h,outer));
+  const simpleOuter=!ringSelfIntersects2D(outer);
+  const simpleHoles=holes.length===cutouts.length&&holes.every(h=>!ringSelfIntersects2D(h));
+  const contained=simpleOuter&&simpleHoles&&holes.every(h=>ringStrictlyInside2D(h,outer));
   let disjoint=contained;
   if(disjoint)for(let i=0;i<holes.length&&disjoint;i++)for(let j=i+1;j<holes.length;j++){
    if(ringsIntersect2D(holes[i],holes[j])||pointInRingXY(holes[i][0],holes[j])||pointInRingXY(holes[j][0],holes[i])){disjoint=false;break}
