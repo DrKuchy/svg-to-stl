@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.12<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.13<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -150,14 +150,16 @@ if(joint==='dowel'||joint==='strap'){
    const x=axis==='x'?boundary:along,y=axis==='y'?boundary:along,z=depth/2;
    if(axis==='x')jointCountX++;else jointCountY++;
    if(joint==='dowel'){
-    const half=10.4,r=4.2;
-    // X: a liegt links, b rechts. Y: a liegt oberhalb, b unterhalb der Schnittkante.
+    const half=10.4,r=4.2,overlap=.4;
+    // Der Fräser muss die Trennfläche leicht überragen. Ein exakt bündiges Ende
+    // kann beim CSG eine dünne Abschlussfläche stehen lassen, die wie eine Füllung wirkt.
     const boxA=new THREE.Box3().setFromObject(a.group),boxB=new THREE.Box3().setFromObject(b.group);
     const centerA=boxA.getCenter(new THREE.Vector3()),centerB=boxB.getCenter(new THREE.Vector3());
     const signA=Math.sign((axis==='x'?centerA.x:centerA.y)-boundary),signB=Math.sign((axis==='x'?centerB.x:centerB.y)-boundary);
     if(!signA||!signB||signA===signB)throw Error('Segmentposition an der Passstift-Schnittkante ist nicht eindeutig.');
-    cuts.get(a).push(worldCylinder(r,half,x+(axis==='x'?signA*half/2:0),y+(axis==='y'?signA*half/2:0),z,axis));
-    cuts.get(b).push(worldCylinder(r,half,x+(axis==='x'?signB*half/2:0),y+(axis==='y'?signB*half/2:0),z,axis));
+    const cutterLength=half+overlap;
+    cuts.get(a).push(worldCylinder(r,cutterLength,x+(axis==='x'?signA*(half/2):0),y+(axis==='y'?signA*(half/2):0),z,axis));
+    cuts.get(b).push(worldCylinder(r,cutterLength,x+(axis==='x'?signB*(half/2):0),y+(axis==='y'?signB*(half/2):0),z,axis));
     addConnector('passstift_'+String(connectorParts.length+1).padStart(2,'0'),worldCylinder(3.85,19.8,0,0,0,axis));
    }else{
     const across=16,alongSize=42,recess=1.6;
@@ -188,7 +190,7 @@ if(connectorParts.length){
  }
 }
 for(const seg of segments){const data=exporter.parse(seg.group,{binary:true});plannedFiles.push({name:seg.name+'.stl',blob:new Blob([data])})}
-plannedSegments=segments;plannedPlates=plates;activePlate=0;activeSegment=-1;populateSegmentSelect();renderPlanPreview();$('prevPlate').disabled=plates.length<=1;$('nextPlate').disabled=plates.length<=1;$('segmentSelect').disabled=false;$('plateList').style.display='block';$('plateList').innerHTML='<b>'+segments.length+' Segmente · '+plates.length+' Druckplatte(n)</b><br>'+plates.map((p,i)=>'<br><b>Druckplatte '+(i+1)+'</b>: '+p.items.map(it=>it.seg.name+(it.rot?' (90°)':'')).join(', ')).join('')+'<br><br>Geometrisch integrierte Verbindungsteile: '+bridgeCount+' separate STL-Teil(e). Wichtig: Das sind noch keine automatisch eingepassten Gegenstücke; die Segmente erhalten derzeit keine passenden Nuten, Bohrungen oder Aufnahmen. Vor Nutzung müssen Position, Passung und Festigkeit konstruktiv geprüft und angepasst werden.';
+plannedSegments=segments;plannedPlates=plates;activePlate=0;activeSegment=-1;populateSegmentSelect();renderPlanPreview();$('prevPlate').disabled=plates.length<=1;$('nextPlate').disabled=plates.length<=1;$('segmentSelect').disabled=false;$('plateList').style.display='block';$('plateList').innerHTML='<b>'+segments.length+' Segmente · '+plates.length+' Druckplatte(n)</b><br>'+plates.map((p,i)=>'<br><b>Druckplatte '+(i+1)+'</b>: '+p.items.map(it=>it.seg.name+(it.rot?' (90°)':'')).join(', ')).join('')+'<br><br>Geometrisch integrierte Verbindungsteile: '+bridgeCount+' separate STL-Teil(e). Die Passstift-Bohrungen sind in beide angrenzenden Segmente eingearbeitet. Bitte Passung und Festigkeit vor dem Druck prüfen. Vor Nutzung müssen Position, Passung und Festigkeit konstruktiv geprüft und angepasst werden.';
 $('planStatus').textContent='Plan berechnet: '+segments.length+' Segmente auf '+plates.length+' Druckplatte(n).';$('planStatus').className='status ok';$('downloadAll').disabled=false;
 }catch(e){plannedFiles=[];$('downloadAll').disabled=true;$('planStatus').textContent=e.message;$('planStatus').className='status error'}}
 function clearPreview(){while(previewLayer.children.length)previewLayer.remove(previewLayer.children[0])}
