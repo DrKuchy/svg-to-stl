@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.6<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.7<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -45,7 +45,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 <div class="section-title">3 · Druckbett & Segmentierung</div>
 <div class="row"><div><label for="bedX">Druckbett X (mm)</label><input id="bedX" type="number" min="20" value="255"></div><div><label for="bedY">Druckbett Y (mm)</label><input id="bedY" type="number" min="20" value="255"></div></div>
 <div class="row"><div><label for="bedZ">Max. Höhe Z (mm)</label><input id="bedZ" type="number" min="20" value="260"></div><div><label for="margin">Randabstand (mm)</label><input id="margin" type="number" min="0" value="5"></div></div>
-<div class="row"><div><label for="joint">Verbindung</label><select id="joint"><option value="strap">Rückseiten-Klebeverbinder (Vorlage)</option><option value="dowel">Passstift-Vorlage</option><option value="tongue">Nut-Feder-Vorlage</option><option value="dovetail">Schwalbenschwanz-Vorlage</option><option value="screw">Schraublaschen-Vorlage</option><option value="none">Ohne Verbinder</option></select></div><div><label for="gap">Teilabstand (mm)</label><input id="gap" type="number" min="1" value="3"></div></div>
+<div class="row"><div><label for="joint">Verbindung</label><select id="joint"><option value="strap">Rückseiten-Klebeverbinder (Vorlage)</option><option value="dowel">Passstift-Vorlage</option><option value="tongue" disabled>Nut und Feder (noch nicht verfügbar)</option><option value="dovetail" disabled>Schwalbenschwanz (noch nicht verfügbar)</option><option value="screw" disabled>Schraublaschen (noch nicht verfügbar)</option><option value="none">Ohne Verbinder</option></select></div><div><label for="gap">Teilabstand (mm)</label><input id="gap" type="number" min="1" value="3"></div></div>
 <div class="info" id="jointInfo" aria-live="polite"></div>
 <div class="info">Der Optimierer dreht Segmente bei Bedarf um 90° in der Druckebene. Hochkant-Aufstellung wird noch nicht automatisch verwendet, da sie je nach Bauteil eine deutlich andere Stütz- und Stabilitätsbewertung benötigt.</div>
 <button id="plan" class="secondary" disabled>Druckplatten automatisch planen</button>
@@ -68,6 +68,8 @@ import * as THREE from 'three';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Brush, Evaluator, SUBTRACTION } from 'https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.17/build/index.module.js';
 import polygonClipping from 'https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/+esm';
 import JSZip from 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm';
 
@@ -113,16 +115,71 @@ plannedFiles=[];const exporter=new STLExporter(),mat=new THREE.MeshStandardMater
 const segments=[];
 for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){const x0=ix*w,x1=(ix+1)*w,y0=iy*h,y1=(iy+1)*h,rect=[[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]]],g=new THREE.Group();
 for(const poly of polys){let clipped;try{clipped=polygonClipping.intersection(poly,rect)}catch{continue}for(const mp of clipped){const shape=pathFromRing(mp[0]);if(!shape)continue;for(let k=1;k<mp.length;k++){let hp=mp[k].slice(0,-1);if(hp.length<3)continue;let hv=hp.map(p=>new THREE.Vector2(p[0],p[1]));if(THREE.ShapeUtils.isClockWise(hv))hp=hp.slice().reverse();const path=new THREE.Path();path.moveTo(hp[0][0],hp[0][1]);for(let q=1;q<hp.length;q++)path.lineTo(hp[q][0],hp[q][1]);path.closePath();shape.holes.push(path)}const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:12});geo.translate(-x0,-y0,0);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,mat))}}
-if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w,h,x0,y0})}}
+if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w,h,x0,y0,ix,iy})}}
 if(!segments.length)throw Error('Die SVG-Konturen konnten nicht segmentiert werden.');
 // Einfaches 2D-Shelf-Nesting: jedes Segment darf um 90° gedreht werden, Hochkant wird nur angeboten, wenn die Dicke und Druckhöhe es zulassen.
 const plates=[];let plate={items:[],x:margin,y:margin,row:0};plates.push(plate);
-for(const seg of segments){let sw=seg.w,sh=seg.h,rot=false;if(sw>ax||sh>ay){if(sh<=ax&&sw<=ay){[sw,sh]=[sh,sw];rot=true}else throw Error('Ein Segment passt nicht auf das Druckbett.')}
+for(const seg of segments.filter(s=>!s.isConnector)){let sw=seg.w,sh=seg.h,rot=false;if(sw>ax||sh>ay){if(sh<=ax&&sw<=ay){[sw,sh]=[sh,sw];rot=true}else throw Error('Ein Segment passt nicht auf das Druckbett.')}
 let placed=false;for(const pl of plates){if(pl.x+sw>bx-margin){pl.x=margin;pl.y+=pl.row+gap;pl.row=0}if(pl.y+sh<=by-margin){pl.items.push({seg,x:pl.x,y:pl.y,w:sw,h:sh,rot});pl.x+=sw+gap;pl.row=Math.max(pl.row,sh);placed=true;break}}
 if(!placed){plate={items:[],x:margin,y:margin,row:0};plates.push(plate);plate.items.push({seg,x:margin,y:margin,w:sw,h:sh,rot});plate.x+=sw+gap;plate.row=sh}}
-for(let i=0;i<segments.length;i++){const data=exporter.parse(segments[i].group,{binary:true});plannedFiles.push({name:segments[i].name+'.stl',blob:new Blob([data])})}
-let bridgeCount=0;const joint=$('joint').value,interfaces=(nx-1)*ny+nx*(ny-1);if(joint!=='none'){for(let i=0;i<interfaces;i++){let geometry,name;if(joint==='strap'){geometry=new THREE.BoxGeometry(70,16,3);name='rueckseiten_klebeverbinder'}else if(joint==='dowel'){geometry=new THREE.CylinderGeometry(4,4,30,32);name='passstift_vorlage'}else if(joint==='tongue'){geometry=new THREE.BoxGeometry(40,8,6);name='nut_feder_vorlage'}else if(joint==='dovetail'){const sh=new THREE.Shape();sh.moveTo(-12,-4);sh.lineTo(12,-4);sh.lineTo(7,4);sh.lineTo(-7,4);sh.closePath();geometry=new THREE.ExtrudeGeometry(sh,{depth:30,bevelEnabled:false});name='schwalbenschwanz_vorlage'}else{const sh=new THREE.Shape();sh.moveTo(-15,-8);sh.lineTo(15,-8);sh.lineTo(15,8);sh.lineTo(-15,8);sh.closePath();const hole=new THREE.Path();hole.absellipse(0,0,3.5,3.5,0,Math.PI*2,true,0);sh.holes.push(hole);geometry=new THREE.ExtrudeGeometry(sh,{depth:4,bevelEnabled:false});name='schraublasche_vorlage'}const part=new THREE.Mesh(geometry,mat);const data=exporter.parse(part,{binary:true});plannedFiles.push({name:name+'_'+String(++bridgeCount).padStart(2,'0')+'.stl',blob:new Blob([data])});geometry.dispose()}}
-plannedSegments=segments;plannedPlates=plates;activePlate=0;activeSegment=-1;populateSegmentSelect();renderPlanPreview();$('prevPlate').disabled=plates.length<=1;$('nextPlate').disabled=plates.length<=1;$('segmentSelect').disabled=false;$('plateList').style.display='block';$('plateList').innerHTML='<b>'+segments.length+' Segmente · '+plates.length+' Druckplatte(n)</b><br>'+plates.map((p,i)=>'<br><b>Druckplatte '+(i+1)+'</b>: '+p.items.map(it=>it.seg.name+(it.rot?' (90°)':'')).join(', ')).join('')+'<br><br>Verbinder-Vorlagen: '+bridgeCount+' separate STL-Teil(e). Wichtig: Das sind noch keine automatisch eingepassten Gegenstücke; die Segmente erhalten derzeit keine passenden Nuten, Bohrungen oder Aufnahmen. Vor Nutzung müssen Position, Passung und Festigkeit konstruktiv geprüft und angepasst werden.';
+let bridgeCount=0;const joint=$('joint').value;
+const evaluator=new Evaluator();evaluator.useGroups=false;const connectorParts=[];
+function worldBox(w,h,d,x,y,z){const g=new THREE.BoxGeometry(w,h,d);g.translate(x,y,z);return g}
+function worldCylinder(r,len,x,y,z,axis){const g=new THREE.CylinderGeometry(r,r,len,28);if(axis==='x')g.rotateZ(Math.PI/2);g.translate(x,y,z);return g}
+function subtractFromSegment(seg,cutters){
+ if(!cutters.length)return;seg.group.updateMatrixWorld(true);const src=[];
+ seg.group.traverse(o=>{if(o.isMesh){const g=o.geometry.clone();g.applyMatrix4(o.matrixWorld);src.push(g)}});
+ if(!src.length){cutters.forEach(g=>g.dispose());return}
+ const baseGeo=mergeGeometries(src,false);src.forEach(g=>g.dispose());const cutGeo=mergeGeometries(cutters,false);cutters.forEach(g=>g.dispose());
+ if(!baseGeo||!cutGeo)throw Error('Geometrien für Verbindung konnten nicht zusammengeführt werden.');
+ const base=new Brush(baseGeo,mat),cut=new Brush(cutGeo,new THREE.MeshBasicMaterial());base.updateMatrixWorld(true);cut.updateMatrixWorld(true);
+ let result;try{result=evaluator.evaluate(base,cut,SUBTRACTION)}catch(err){baseGeo.dispose();cutGeo.dispose();throw Error('Boolesche Aussparung fehlgeschlagen: '+err.message)}
+ baseGeo.dispose();cutGeo.dispose();const group=new THREE.Group();group.add(new THREE.Mesh(result.geometry,mat));seg.group=group;
+}
+function addConnector(name,geo){
+ geo.computeBoundingBox();const box=geo.boundingBox,size=box.getSize(new THREE.Vector3());geo.translate(-box.min.x,-box.min.y,-box.min.z);
+ const group=new THREE.Group();group.add(new THREE.Mesh(geo,mat));const item={name,group,w:size.x,h:size.y,isConnector:true};segments.push(item);connectorParts.push(item);bridgeCount++;
+}
+if(joint==='dowel'||joint==='strap'){
+ const cuts=new Map(segments.map(s=>[s,[]])),pitch=55,edge=24;
+ const addJoint=(a,b,axis,boundary,center,length)=>{
+  if(!a||!b)return;const usable=length-2*edge;if(usable<12)return;const count=Math.max(1,Math.floor(usable/pitch)+1);
+  for(let n=0;n<count;n++){
+   const along=center-length/2+edge+(count===1?usable/2:n*usable/(count-1));
+   const x=axis==='x'?boundary:along,y=axis==='y'?boundary:along,z=depth/2;
+   if(joint==='dowel'){
+    const half=10.4,r=4.2;
+    cuts.get(a).push(worldCylinder(r,half,x+(axis==='x'?-half/2:0),y+(axis==='y'?-half/2:0),z,axis));
+    cuts.get(b).push(worldCylinder(r,half,x+(axis==='x'?half/2:0),y+(axis==='y'?half/2:0),z,axis));
+    addConnector('passstift_'+String(connectorParts.length+1).padStart(2,'0'),worldCylinder(3.85,19.8,0,0,0,axis));
+   }else{
+    const across=16,alongSize=42,recess=1.6;
+    cuts.get(a).push(worldBox(across,alongSize,recess,x,y,recess/2));
+    cuts.get(b).push(worldBox(across,alongSize,recess,x,y,recess/2));
+    const plateGeo=axis==='x'?new THREE.BoxGeometry(across-.4,alongSize-.4,1.35):new THREE.BoxGeometry(alongSize-.4,across-.4,1.35);
+    addConnector('klebeplatte_'+String(connectorParts.length+1).padStart(2,'0'),plateGeo);
+   }
+  }
+ };
+ const byCell=new Map(segments.filter(s=>!s.isConnector).map(s=>[s.ix+','+s.iy,s]));
+ for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){
+  const a=byCell.get(ix+','+iy);if(!a)continue;
+  if(ix<nx-1)addJoint(a,byCell.get((ix+1)+','+iy),'x',-W/2+(ix+1)*w,H/2-(iy+.5)*h,h);
+  if(iy<ny-1)addJoint(a,byCell.get(ix+','+(iy+1)),'y',H/2-(iy+1)*h,-W/2+(ix+.5)*w,w);
+ }
+ for(const [seg,cutters] of cuts)subtractFromSegment(seg,cutters);
+}else if(joint!=='none'){throw Error('Diese Verbindungsart ist noch nicht geometrisch verfügbar. Bitte Passstifte oder Rückseiten-Klebeverbinder wählen.')}
+if(connectorParts.length){
+ let extraPlate=null;
+ for(const seg of connectorParts){
+  let sw=seg.w,sh=seg.h,rot=false;if(sw>ax||sh>ay){if(sh<=ax&&sw<=ay){[sw,sh]=[sh,sw];rot=true}else throw Error('Ein Verbindungsteil passt nicht auf das Druckbett.')}
+  if(!extraPlate||extraPlate.x+sw>bx-margin){extraPlate={items:[],x:margin,y:margin,row:0};plates.push(extraPlate)}
+  if(extraPlate.y+sh>by-margin){extraPlate={items:[],x:margin,y:margin,row:0};plates.push(extraPlate)}
+  extraPlate.items.push({seg,x:extraPlate.x,y:extraPlate.y,w:sw,h:sh,rot});extraPlate.x+=sw+gap;extraPlate.row=Math.max(extraPlate.row,sh);
+ }
+}
+for(const seg of segments){const data=exporter.parse(seg.group,{binary:true});plannedFiles.push({name:seg.name+'.stl',blob:new Blob([data])})}
+plannedSegments=segments;plannedPlates=plates;activePlate=0;activeSegment=-1;populateSegmentSelect();renderPlanPreview();$('prevPlate').disabled=plates.length<=1;$('nextPlate').disabled=plates.length<=1;$('segmentSelect').disabled=false;$('plateList').style.display='block';$('plateList').innerHTML='<b>'+segments.length+' Segmente · '+plates.length+' Druckplatte(n)</b><br>'+plates.map((p,i)=>'<br><b>Druckplatte '+(i+1)+'</b>: '+p.items.map(it=>it.seg.name+(it.rot?' (90°)':'')).join(', ')).join('')+'<br><br>Geometrisch integrierte Verbindungsteile: '+bridgeCount+' separate STL-Teil(e). Wichtig: Das sind noch keine automatisch eingepassten Gegenstücke; die Segmente erhalten derzeit keine passenden Nuten, Bohrungen oder Aufnahmen. Vor Nutzung müssen Position, Passung und Festigkeit konstruktiv geprüft und angepasst werden.';
 $('planStatus').textContent='Plan berechnet: '+segments.length+' Segmente auf '+plates.length+' Druckplatte(n).';$('planStatus').className='status ok';$('downloadAll').disabled=false;
 }catch(e){plannedFiles=[];$('downloadAll').disabled=true;$('planStatus').textContent=e.message;$('planStatus').className='status error'}}
 function clearPreview(){while(previewLayer.children.length)previewLayer.remove(previewLayer.children[0])}
@@ -131,7 +188,7 @@ function renderPlanPreview(){if(!plannedPlates.length)return;modelGroup.visible=
 function changePlate(delta){if(!plannedPlates.length)return;activePlate=Math.max(0,Math.min(plannedPlates.length-1,activePlate+delta));activeSegment=-1;$('segmentSelect').value='-1';renderPlanPreview()}
 async function downloadPlan(){if(!plannedFiles.length)return;try{const zip=new JSZip();for(const f of plannedFiles)zip.file(f.name,f.blob);const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(originalName||'svg')+'_druckpaket.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1200)}catch(e){$('planStatus').textContent='ZIP-Export fehlgeschlagen: '+e.message}}
 function exportStl(){if(!model)return;try{const exporter=new STLExporter();const data=exporter.parse(modelGroup,{binary:true});const blob=new Blob([data],{type:'application/sla'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(originalName||'part')+'.stl';a.click();URL.revokeObjectURL(url);setStatus('STL exportiert. Im Slicer Maße und Geometrie kontrollieren.','ok')}catch(e){setStatus('STL-Export fehlgeschlagen: '+e.message,'error')}}
-const jointDescriptions={strap:'<b>Rückseiten-Klebeverbinder:</b> Flache Plättchen werden auf die Rückseite über die Stoßstelle geklebt. Einfach herzustellen und ohne präzise Steckpassung; benötigt geeigneten Klebstoff und ausreichend Platz auf der Rückseite. Die Vorlage ist 70 × 16 × 3 mm.',dowel:'<b>Passstifte:</b> Runde Stifte verbinden zwei ausgerichtete Teile und helfen gegen seitliches Verschieben. Dafür müssen passende, exakt positionierte Bohrungen in beide Segmente eingebracht werden. Die Vorlage ist ein separater Zylinder (Ø 8 × 30 mm).',tongue:'<b>Nut und Feder:</b> Eine längliche Feder greift in eine passende Nut des Gegenstücks. Das kann die Ausrichtung verbessern und die Stoßstelle stabilisieren. Beide Gegenstücke benötigen eine maßhaltige Nut-/Feder-Geometrie samt Druckspiel; die Vorlage ist 40 × 8 × 6 mm.',dovetail:'<b>Schwalbenschwanz:</b> Eine trapezförmige Verbindung wird seitlich in eine passende Gegenkontur eingeschoben und kann dadurch gegen Auseinanderziehen sichern. Benötigt eine exakt passende, meist in Einschubrichtung offene Gegenform; Drucktoleranzen und Montageweg beachten. Die Vorlage ist ein separates Profil.',screw:'<b>Schraublaschen:</b> Laschen mit Schraubenloch werden an den Bauteilen befestigt und verschraubt. Erfordert passende Laschenpositionen, Schrauben-/Mutternauswahl und ausreichende Wandstärke; Bohrungen und Befestigungspunkte sind nicht automatisch in die Segmente integriert. Vorlage: 30 × 16 × 4 mm mit Ø 7 mm Loch.',none:'<b>Ohne Verbinder:</b> Es werden keine zusätzlichen Verbinder-STLs erzeugt. Die Segmente bleiben getrennte Teile und müssen anderweitig verbunden werden, zum Beispiel durch eine separat geplante Klebe- oder Verschraubungslösung.'};function updateJointInfo(){$('jointInfo').innerHTML=jointDescriptions[$('joint').value]||''}$('joint').addEventListener('change',updateJointInfo);updateJointInfo();
+const jointDescriptions={strap:'<b>Rückseiten-Klebeverbinder:</b> Erzeugt passende flache Taschen auf der Unterseite beider angrenzender Segmente und separate Klebeplatten. Anzahl und Position werden anhand der Schnittkantenlänge berechnet.',dowel:'<b>Passstifte:</b> Erzeugt passende Bohrungen in beiden angrenzenden Segmenten sowie separate Passstifte. Anzahl und Position richten sich nach der Länge gemeinsamer Schnittkanten. Die Stifte werden auf zusätzlichen Druckplatten angeordnet.',tongue:'<b>Nut und Feder:</b> Eine längliche Feder greift in eine passende Nut des Gegenstücks. Das kann die Ausrichtung verbessern und die Stoßstelle stabilisieren. Beide Gegenstücke benötigen eine maßhaltige Nut-/Feder-Geometrie samt Druckspiel; die Vorlage ist 40 × 8 × 6 mm.',dovetail:'<b>Schwalbenschwanz:</b> Eine trapezförmige Verbindung wird seitlich in eine passende Gegenkontur eingeschoben und kann dadurch gegen Auseinanderziehen sichern. Benötigt eine exakt passende, meist in Einschubrichtung offene Gegenform; Drucktoleranzen und Montageweg beachten. Die Vorlage ist ein separates Profil.',screw:'<b>Schraublaschen:</b> Laschen mit Schraubenloch werden an den Bauteilen befestigt und verschraubt. Erfordert passende Laschenpositionen, Schrauben-/Mutternauswahl und ausreichende Wandstärke; Bohrungen und Befestigungspunkte sind nicht automatisch in die Segmente integriert. Vorlage: 30 × 16 × 4 mm mit Ø 7 mm Loch.',none:'<b>Ohne Verbinder:</b> Es werden keine zusätzlichen Verbinder-STLs erzeugt. Die Segmente bleiben getrennte Teile und müssen anderweitig verbunden werden, zum Beispiel durch eine separat geplante Klebe- oder Verschraubungslösung.'};function updateJointInfo(){$('jointInfo').innerHTML=jointDescriptions[$('joint').value]||''}$('joint').addEventListener('change',updateJointInfo);updateJointInfo();
 $('file').addEventListener('change',e=>loadFile(e.target.files[0]));$('drop').addEventListener('click',e=>{if(e.target.tagName!=='INPUT')$('file').click()});$('drop').addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('drag')});$('drop').addEventListener('dragleave',()=>$('drop').classList.remove('drag'));$('drop').addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('drag');loadFile(e.dataTransfer.files[0])});$('build').addEventListener('click',build);$('export').addEventListener('click',exportStl);$('thickness').addEventListener('change',()=>{if(currentSvg)build()});$('scale').addEventListener('change',()=>{if(currentSvg)build()});$('reset').addEventListener('click',()=>{if(model)fitCamera(modelGroup)});$('plan').addEventListener('click',planPrint);$('downloadAll').addEventListener('click',downloadPlan);$('prevPlate').addEventListener('click',()=>changePlate(-1));$('nextPlate').addEventListener('click',()=>changePlate(1));$('segmentSelect').addEventListener('change',e=>{activeSegment=Number(e.target.value);renderPlanPreview()});
 </script>
 </body></html>
