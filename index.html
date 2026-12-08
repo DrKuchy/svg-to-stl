@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.1<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.2<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -106,7 +106,7 @@ plannedFiles=[];const exporter=new STLExporter(),mat=new THREE.MeshStandardMater
 const segments=[];
 for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){const x0=ix*w,x1=(ix+1)*w,y0=iy*h,y1=(iy+1)*h,rect=[[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]]],g=new THREE.Group();
 for(const poly of polys){let clipped;try{clipped=polygonClipping.intersection(poly,rect)}catch{continue}for(const mp of clipped){const shape=pathFromRing(mp[0]);if(!shape)continue;for(let k=1;k<mp.length;k++){let hp=mp[k].slice(0,-1);if(hp.length<3)continue;let hv=hp.map(p=>new THREE.Vector2(p[0],p[1]));if(THREE.ShapeUtils.isClockWise(hv))hp=hp.slice().reverse();const path=new THREE.Path();path.moveTo(hp[0][0],hp[0][1]);for(let q=1;q<hp.length;q++)path.lineTo(hp[q][0],hp[q][1]);path.closePath();shape.holes.push(path)}const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:12});geo.translate(-x0,-y0,0);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,mat))}}
-if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0-h,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w,h})}}
+if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w,h})}}
 if(!segments.length)throw Error('Die SVG-Konturen konnten nicht segmentiert werden.');
 // Einfaches 2D-Shelf-Nesting: jedes Segment darf um 90° gedreht werden, Hochkant wird nur angeboten, wenn die Dicke und Druckhöhe es zulassen.
 const plates=[];let plate={items:[],x:margin,y:margin,row:0};plates.push(plate);
