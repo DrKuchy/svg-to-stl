@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.11<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.12<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -152,7 +152,10 @@ if(joint==='dowel'||joint==='strap'){
    if(joint==='dowel'){
     const half=10.4,r=4.2;
     // X: a liegt links, b rechts. Y: a liegt oberhalb, b unterhalb der Schnittkante.
-    const signA=axis==='x'?-1:1,signB=-signA;
+    const boxA=new THREE.Box3().setFromObject(a.group),boxB=new THREE.Box3().setFromObject(b.group);
+    const centerA=boxA.getCenter(new THREE.Vector3()),centerB=boxB.getCenter(new THREE.Vector3());
+    const signA=Math.sign((axis==='x'?centerA.x:centerA.y)-boundary),signB=Math.sign((axis==='x'?centerB.x:centerB.y)-boundary);
+    if(!signA||!signB||signA===signB)throw Error('Segmentposition an der Passstift-Schnittkante ist nicht eindeutig.');
     cuts.get(a).push(worldCylinder(r,half,x+(axis==='x'?signA*half/2:0),y+(axis==='y'?signA*half/2:0),z,axis));
     cuts.get(b).push(worldCylinder(r,half,x+(axis==='x'?signB*half/2:0),y+(axis==='y'?signB*half/2:0),z,axis));
     addConnector('passstift_'+String(connectorParts.length+1).padStart(2,'0'),worldCylinder(3.85,19.8,0,0,0,axis));
