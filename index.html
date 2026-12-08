@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.14<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.0<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -47,7 +47,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 <div class="row"><div><label for="bedZ">Max. Höhe Z (mm)</label><input id="bedZ" type="number" min="20" value="260"></div><div><label for="margin">Randabstand (mm)</label><input id="margin" type="number" min="0" value="5"></div></div>
 <div class="row"><div><label for="joint">Verbindung</label><select id="joint"><option value="strap">Rückseiten-Klebeverbinder (Vorlage)</option><option value="dowel">Passstift-Vorlage</option><option value="tongue" disabled>Nut und Feder (noch nicht verfügbar)</option><option value="dovetail" disabled>Schwalbenschwanz (noch nicht verfügbar)</option><option value="screw" disabled>Schraublaschen (noch nicht verfügbar)</option><option value="none">Ohne Verbinder</option></select></div><div><label for="gap">Teilabstand (mm)</label><input id="gap" type="number" min="1" value="3"></div></div>
 <div class="info" id="jointInfo" aria-live="polite"></div>
-<div class="info">Der Optimierer dreht Segmente bei Bedarf um 90° in der Druckebene. Hochkant-Aufstellung wird noch nicht automatisch verwendet, da sie je nach Bauteil eine deutlich andere Stütz- und Stabilitätsbewertung benötigt.</div>
+<div class="info">Die Segmentierung sucht variable Schnittpositionen anhand der tatsächlichen SVG-Geometrie statt ein festes Raster zu verwenden. Segmente werden anschließend bei Bedarf um 90° gedreht und auf Druckplatten angeordnet. Hochkant-Aufstellung wird nicht automatisch verwendet.</div>
 <button id="plan" class="secondary" disabled>Druckplatten automatisch planen</button>
 <div id="planStatus" class="status">Erst SVG laden und Modell erstellen.</div>
 <div id="plateList" class="info" style="display:none"></div>
@@ -105,21 +105,69 @@ updateGrid();
 if(!model)throw Error('Bitte zuerst ein 3D-Modell erstellen.');
 if([depth,scale,bx,by,bz].some(v=>!Number.isFinite(v)||v<=0)||margin<0||gap<0)throw Error('Bitte gültige Druckbett- und Abstandsmaße eingeben.');
 if(depth>bz)throw Error('Die Plattendicke überschreitet die maximale Druckhöhe.');
-const W=d.w*scale,H=d.h*scale,ax=bx-2*margin,ay=by-2*margin;if(ax<=0||ay<=0)throw Error('Kein nutzbarer Druckbereich.');
-let best=null;for(let nx=2;nx<=40;nx++)for(let ny=2;ny<=40;ny++){const w=W/nx,h=H/ny;if(w<=ax&&h<=ay){const score=nx*ny*100000+Math.abs(w-h);if(!best||score<best.score)best={nx,ny,w,h,score}}}
-if(!best)throw Error('Mit diesen Druckbettmaßen ist keine sichere Segmentierung möglich.');
-const {nx,ny,w,h}=best,parsed=new SVGLoader().parse(currentSvg),solidRecords=[],whiteCutouts=[];
- const toPoly=(sh)=>{const ep=sh.extractPoints(16),conv=a=>a.map(v=>[(v.x-d.vb[0])*d.w/d.vb[2]*scale,(v.y-d.vb[1])*d.h/d.vb[3]*scale]),outer=conv(ep.shape);if(outer.length<3)return null;const rings=[outer.concat([outer[0]])];for(const hole of ep.holes){const hp=conv(hole);if(hp.length>2)rings.push(hp.concat([hp[0]]))}return {polygon:[rings],outer:ep.shape.map(v=>new THREE.Vector2((v.x-d.vb[0])*d.w/d.vb[2]*scale,(v.y-d.vb[1])*d.h/d.vb[3]*scale))}};
- for(const p of parsed.paths){const fill=p.userData?.style?.fill;if(!fill||fill==='none')continue;const col=new THREE.Color(fill);for(const sh of SVGLoader.createShapes(p)){const item=toPoly(sh);if(!item)continue;if((col.r+col.g+col.b)/3>.88)whiteCutouts.push(item);else solidRecords.push({...item,geometry:item.polygon})}}
- // Weiße Pfade wie in der Hauptvorschau als echte Aussparungen von der umschließenden Fläche abziehen.
- for(const hole of whiteCutouts){const probe=hole.outer[Math.floor(hole.outer.length/2)],parent=solidRecords.filter(s=>insidePolygon(probe,s.outer)).sort((a,b)=>a.outer.length-b.outer.length)[0];if(parent){try{parent.geometry=polygonClipping.difference(parent.geometry,hole.polygon)}catch(err){throw Error('Eine weiße SVG-Bohrung konnte beim Segmentieren nicht ausgeschnitten werden: '+err.message)}}}
- const polys=solidRecords.flatMap(s=>s.geometry).filter(poly=>poly?.length);
+const W=d.w*scale,H=d.h*scale,ax=bx-2*margin,ay=by-2*margin;
+if(ax<=0||ay<=0)throw Error('Kein nutzbarer Druckbereich.');
+const parsed=new SVGLoader().parse(currentSvg),solidRecords=[],whiteCutouts=[];
+const toPoly=(sh)=>{const ep=sh.extractPoints(16),conv=a=>a.map(v=>[(v.x-d.vb[0])*d.w/d.vb[2]*scale,(v.y-d.vb[1])*d.h/d.vb[3]*scale]),outer=conv(ep.shape);if(outer.length<3)return null;const rings=[outer.concat([outer[0]])];for(const hole of ep.holes){const hp=conv(hole);if(hp.length>2)rings.push(hp.concat([hp[0]]))}return {polygon:[rings],outer:ep.shape.map(v=>new THREE.Vector2((v.x-d.vb[0])*d.w/d.vb[2]*scale,(v.y-d.vb[1])*d.h/d.vb[3]*scale))}};
+for(const p of parsed.paths){const fill=p.userData?.style?.fill;if(!fill||fill==='none')continue;const col=new THREE.Color(fill);for(const sh of SVGLoader.createShapes(p)){const item=toPoly(sh);if(!item)continue;if((col.r+col.g+col.b)/3>.88)whiteCutouts.push(item);else solidRecords.push({...item,geometry:item.polygon})}}
+for(const hole of whiteCutouts){const probe=hole.outer[Math.floor(hole.outer.length/2)],parent=solidRecords.filter(s=>insidePolygon(probe,s.outer)).sort((a,b)=>a.outer.length-b.outer.length)[0];if(parent){try{parent.geometry=polygonClipping.difference(parent.geometry,hole.polygon)}catch(err){throw Error('Eine weiße SVG-Bohrung konnte beim Segmentieren nicht ausgeschnitten werden: '+err.message)}}}
+const polys=solidRecords.flatMap(s=>s.geometry).filter(poly=>poly?.length);
 if(!polys.length)throw Error('Keine gefüllten SVG-Flächen gefunden.');
+const rectPoly=r=>[[[r.x0,r.y0],[r.x1,r.y0],[r.x1,r.y1],[r.x0,r.y1],[r.x0,r.y0]]];
+function clipRegion(r){
+ const clipped=[];let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const poly of polys){let parts;try{parts=polygonClipping.intersection(poly,rectPoly(r))}catch(err){throw Error('Geometrie konnte an einer möglichen Schnittkante nicht berechnet werden: '+err.message)}
+  for(const part of parts){if(!part?.[0]?.length)continue;clipped.push(part);for(const ring of part)for(const p of ring){minX=Math.min(minX,p[0]);minY=Math.min(minY,p[1]);maxX=Math.max(maxX,p[0]);maxY=Math.max(maxY,p[1])}}
+ }
+ if(!clipped.length||!Number.isFinite(minX))return null;
+ return {polys:clipped,bounds:{minX,minY,maxX,maxY,w:maxX-minX,h:maxY-minY}};
+}
+function fitCost(b){
+ const direct=Math.ceil((b.w-1e-5)/ax)*Math.ceil((b.h-1e-5)/ay);
+ const rotated=Math.ceil((b.w-1e-5)/ay)*Math.ceil((b.h-1e-5)/ax);
+ return Math.max(1,Math.min(direct,rotated));
+}
+function candidateCuts(r,axis){
+ const lo=axis==='x'?r.x0:r.y0,hi=axis==='x'?r.x1:r.y1,span=hi-lo,values=[lo+span*.5,lo+span/3,lo+span*2/3,lo+span*.25,lo+span*.75];
+ const coords=[];
+ for(const poly of polys)for(const ring of poly)for(const p of ring){const v=axis==='x'?p[0]:p[1];if(v>lo+2&&v<hi-2)coords.push(v)}
+ coords.sort((a,b)=>a-b);
+ if(coords.length){for(const q of [.15,.3,.5,.7,.85])values.push(coords[Math.min(coords.length-1,Math.floor((coords.length-1)*q))])}
+ const seen=new Set();return values.filter(v=>{const key=v.toFixed(3);if(v<=lo+2||v>=hi-2||seen.has(key))return false;seen.add(key);return true});
+}
+const regions=[];
+function partition(r,depthLevel=0){
+ const clipped=clipRegion(r);if(!clipped)return;
+ const b=clipped.bounds;
+ if((b.w<=ax&&b.h<=ay)||(b.w<=ay&&b.h<=ax)){regions.push({rect:r,clipped});return}
+ if(depthLevel>=24||regions.length>380)throw Error('Die Geometrie benötigt zu viele oder zu tiefe Schnitte. Bitte Druckbettmaße, Skalierung oder Randabstand prüfen.');
+ let best=null;
+ for(const axis of ['x','y'])for(const cut of candidateCuts(r,axis)){
+  const ra=axis==='x'?{...r,x1:cut}:{...r,y1:cut},rb=axis==='x'?{...r,x0:cut}:{...r,y0:cut};
+  const ca=clipRegion(ra),cb=clipRegion(rb);if(!ca||!cb)continue;
+  const minA=axis==='x'?ca.bounds.w:ca.bounds.h,minB=axis==='x'?cb.bounds.w:cb.bounds.h;
+  if(minA<1||minB<1)continue;
+  const count=fitCost(ca.bounds)+fitCost(cb.bounds);
+  const maxOverflow=Math.max(ca.bounds.w/ax,ca.bounds.h/ay,ca.bounds.w/ay,ca.bounds.h/ax,cb.bounds.w/ax,cb.bounds.h/ay,cb.bounds.w/ay,cb.bounds.h/ax);
+  const balance=Math.abs(ca.bounds.w*ca.bounds.h-cb.bounds.w*cb.bounds.h)/Math.max(1,b.w*b.h);
+  const score=count*1000+maxOverflow*10+balance+Math.abs(cut-(axis==='x'?(r.x0+r.x1)/2:(r.y0+r.y1)/2))/Math.max(1,axis==='x'?r.x1-r.x0:r.y1-r.y0);
+  if(!best||score<best.score)best={score,ra,rb};
+ }
+ if(!best)throw Error('Für einen Geometriebereich wurde keine sichere Schnittposition gefunden. Das Modell passt mit den aktuellen Druckbettmaßen nicht in herstellbare Teilstücke.');
+ partition(best.ra,depthLevel+1);partition(best.rb,depthLevel+1);
+}
+partition({x0:0,y0:0,x1:W,y1:H});
+if(!regions.length)throw Error('Die SVG-Konturen konnten nicht segmentiert werden.');
 plannedFiles=[];const exporter=new STLExporter(),mat=new THREE.MeshStandardMaterial({color:0x65c5a5,side:THREE.DoubleSide});
 const segments=[];
-for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){const x0=ix*w,x1=(ix+1)*w,y0=iy*h,y1=(iy+1)*h,rect=[[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]]],g=new THREE.Group();
-for(const poly of polys){let clipped;try{clipped=polygonClipping.intersection(poly,rect)}catch{continue}for(const mp of clipped){const shape=pathFromRing(mp[0]);if(!shape)continue;for(let k=1;k<mp.length;k++){let hp=mp[k].slice(0,-1);if(hp.length<3)continue;let hv=hp.map(p=>new THREE.Vector2(p[0],p[1]));if(THREE.ShapeUtils.isClockWise(hv))hp=hp.slice().reverse();const path=new THREE.Path();path.moveTo(hp[0][0],hp[0][1]);for(let q=1;q<hp.length;q++)path.lineTo(hp[q][0],hp[q][1]);path.closePath();shape.holes.push(path)}const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:12});geo.translate(-x0,-y0,0);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,mat))}}
-if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w,h,x0,y0,ix,iy})}}
+for(const region of regions){
+ const {x0,y0,x1,y1}=region.rect,g=new THREE.Group();
+ for(const mp of region.clipped.polys){const shape=pathFromRing(mp[0]);if(!shape)continue;
+  for(let k=1;k<mp.length;k++){let hp=mp[k].slice(0,-1);if(hp.length<3)continue;let hv=hp.map(p=>new THREE.Vector2(p[0],p[1]));if(THREE.ShapeUtils.isClockWise(hv))hp=hp.slice().reverse();const path=new THREE.Path();path.moveTo(hp[0][0],hp[0][1]);for(let q=1;q<hp.length;q++)path.lineTo(hp[q][0],hp[q][1]);path.closePath();shape.holes.push(path)}
+  const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:12});geo.translate(-x0,-y0,0);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,mat))
+ }
+ if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w:x1-x0,h:y1-y0,x0,y0,x1,y1})}
+}
 if(!segments.length)throw Error('Die SVG-Konturen konnten nicht segmentiert werden.');
 // Einfaches 2D-Shelf-Nesting: jedes Segment darf um 90° gedreht werden, Hochkant wird nur angeboten, wenn die Dicke und Druckhöhe es zulassen.
 const plates=[];let plate={items:[],x:margin,y:margin,row:0};plates.push(plate);
@@ -174,11 +222,19 @@ if(joint==='dowel'||joint==='strap'){
    }
   }
  };
- const byCell=new Map(segments.filter(s=>!s.isConnector).map(s=>[s.ix+','+s.iy,s]));
- for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){
-  const a=byCell.get(ix+','+iy);if(!a)continue;
-  if(ix<nx-1)addJoint(a,byCell.get((ix+1)+','+iy),'x',-W/2+(ix+1)*w,H/2-(iy+.5)*h,h);
-  if(iy<ny-1)addJoint(a,byCell.get(ix+','+(iy+1)),'y',H/2-(iy+1)*h,-W/2+(ix+.5)*w,w);
+ const solidsOnly=segments.filter(s=>!s.isConnector),tol=0.02;
+ for(let i=0;i<solidsOnly.length;i++)for(let j=i+1;j<solidsOnly.length;j++){
+  const a=solidsOnly[i],b=solidsOnly[j];
+  if(Math.abs(a.x1-b.x0)<tol||Math.abs(b.x1-a.x0)<tol){
+   const left=a.x1<b.x0? a:b,right=left===a?b:a,boundary=(left.x1+right.x0)/2;
+   const lo=Math.max(left.y0,right.y0),hi=Math.min(left.y1,right.y1),length=hi-lo;
+   if(length>2*edge){const center=H/2-(lo+hi)/2;addJoint(left,right,'x',-W/2+boundary,center,length)}
+  }
+  if(Math.abs(a.y1-b.y0)<tol||Math.abs(b.y1-a.y0)<tol){
+   const top=a.y1<b.y0? a:b,bottom=top===a?b:a,boundary=(top.y1+bottom.y0)/2;
+   const lo=Math.max(top.x0,bottom.x0),hi=Math.min(top.x1,bottom.x1),length=hi-lo;
+   if(length>2*edge){const center=-W/2+(lo+hi)/2;addJoint(top,bottom,'y',H/2-boundary,center,length)}
+  }
  }
  if(joint==='dowel'&&jointCountY===0)throw Error('Keine oben/unten-Passstiftpositionen gefunden. Die Y-Schnittkanten konnten nicht verarbeitet werden.');
  for(const [seg,cutters] of cuts)subtractFromSegment(seg,cutters);
