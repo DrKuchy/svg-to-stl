@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.5<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.2.6<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -118,17 +118,61 @@ function svgToSolidPolygons(d,scale,curveSegments=96){
  catch(err){throw Error('Die SVG-Konturen überschneiden sich fehlerhaft oder enthalten ungültige Pfade. Bitte die SVG-Pfade im Vektorprogramm reparieren. Details: '+err.message)}
  return result.filter(mp=>mp?.[0]?.length>=1);
 }
+function cleanRing(ring,clockwise){
+ let pts=ring.map(p=>new THREE.Vector2(Number(p[0]),Number(p[1]))).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+ if(pts.length>1&&pts[0].distanceTo(pts[pts.length-1])<1e-8)pts.pop();
+ if(pts.length<3)return [];
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const p of pts){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y)}
+ const eps=Math.max(1e-9,Math.hypot(maxX-minX,maxY-minY)*1e-10);
+ const dedup=[];for(const p of pts)if(!dedup.length||p.distanceTo(dedup[dedup.length-1])>eps)dedup.push(p);
+ if(dedup.length>2&&dedup[0].distanceTo(dedup[dedup.length-1])<=eps)dedup.pop();
+ let changed=true;
+ while(changed&&dedup.length>3){
+  changed=false;
+  for(let i=0;i<dedup.length;i++){
+   const a=dedup[(i+dedup.length-1)%dedup.length],b=dedup[i],c=dedup[(i+1)%dedup.length];
+   const abx=b.x-a.x,aby=b.y-a.y,bcx=c.x-b.x,bcy=c.y-b.y;
+   const cross=abx*bcy-aby*bcx,scale=Math.hypot(abx,aby)*Math.hypot(bcx,bcy);
+   const dot=(a.x-b.x)*(c.x-b.x)+(a.y-b.y)*(c.y-b.y);
+   if(Math.abs(cross)<=Math.max(1e-12,scale*1e-10)&&dot<=eps*eps){dedup.splice(i,1);changed=true;break}
+  }
+ }
+ if(dedup.length<3)return [];
+ const area=THREE.ShapeUtils.area(dedup);
+ if(Math.abs(area)<=eps*eps)return [];
+ if((area<0)!==clockwise)dedup.reverse();
+ return dedup;
+}
 function shapeFromPolygon(mp){
- const shape=pathFromRing(mp[0]);if(!shape)return null;
+ if(!mp?.length)return null;
+ const outer=cleanRing(mp[0],true);if(outer.length<3)return null;
+ const shape=new THREE.Shape();shape.moveTo(outer[0].x,outer[0].y);
+ for(let i=1;i<outer.length;i++)shape.lineTo(outer[i].x,outer[i].y);
+ shape.closePath();
  for(let i=1;i<mp.length;i++){
-  const ring=mp[i].slice(0,-1);if(ring.length<3)continue;
-  const points=ring.map(p=>new THREE.Vector2(p[0],p[1]));
-  if(THREE.ShapeUtils.isClockWise(points))ring.reverse();
-  const hole=new THREE.Path();hole.moveTo(ring[0][0],ring[0][1]);
-  for(let j=1;j<ring.length;j++)hole.lineTo(ring[j][0],ring[j][1]);
-  hole.closePath();shape.holes.push(hole);
+  const hole=cleanRing(mp[i],false);if(hole.length<3)continue;
+  const path=new THREE.Path();path.moveTo(hole[0].x,hole[0].y);
+  for(let j=1;j<hole.length;j++)path.lineTo(hole[j].x,hole[j].y);
+  path.closePath();shape.holes.push(path);
  }
  return shape;
+}
+function validateShapeTriangulation(shape){
+ const extracted=shape.extractPoints(1),contour=extracted.shape,holes=extracted.holes;
+ const triangles=THREE.ShapeUtils.triangulateShape(contour,holes);
+ if(!triangles.length)throw Error('Eine Kontur konnte nicht trianguliert werden. Bitte SVG-Konturen auf Selbstüberschneidungen prüfen.');
+ let expected=Math.abs(THREE.ShapeUtils.area(contour));
+ for(const hole of holes)expected-=Math.abs(THREE.ShapeUtils.area(hole));
+ let actual=0;
+ for(const tri of triangles){
+  const a=contour.concat(...holes)[tri[0]],b=contour.concat(...holes)[tri[1]],c=contour.concat(...holes)[tri[2]];
+  if(!a||!b||!c)throw Error('Die Triangulierung enthält ungültige Dreieckspunkte.');
+  actual+=Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))*.5;
+ }
+ if(!(expected>0)||Math.abs(actual-expected)>Math.max(1e-5,expected*1e-5))
+  throw Error('Die SVG-Fläche konnte nicht fehlerfrei trianguliert werden (Flächenabweichung '+Math.abs(actual-expected).toFixed(4)+' mm²). Bitte Konturen prüfen.');
+ return triangles.length;
 }
 function build(){try{
  modelGroup.visible=true;previewLayer.visible=false;
@@ -141,7 +185,8 @@ function build(){try{
  const sx=d.w/d.vb[2]*scale,sy=d.h/d.vb[3]*scale;
  for(const polygon of polygons){
   const shape=shapeFromPolygon(polygon);if(!shape)continue;
-  const geometry=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:12});
+  validateShapeTriangulation(shape);
+  const geometry=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:1});
   // svgToSolidPolygons liefert bereits vollständig in Millimetern skalierte Koordinaten.
   // Eine zweite Skalierung würde die XY-Geometrie gegenüber der Extrusionshöhe verfälschen.
   geometry.computeVertexNormals();modelGroup.add(new THREE.Mesh(geometry,material));
@@ -215,9 +260,9 @@ plannedFiles=[];const exporter=new STLExporter(),mat=new THREE.MeshStandardMater
 const segments=[];
 for(const region of regions){
  const {x0,y0,x1,y1}=region.rect,g=new THREE.Group();
- for(const mp of region.clipped.polys){const shape=pathFromRing(mp[0]);if(!shape)continue;
-  for(let k=1;k<mp.length;k++){let hp=mp[k].slice(0,-1);if(hp.length<3)continue;let hv=hp.map(p=>new THREE.Vector2(p[0],p[1]));if(THREE.ShapeUtils.isClockWise(hv))hp=hp.slice().reverse();const path=new THREE.Path();path.moveTo(hp[0][0],hp[0][1]);for(let q=1;q<hp.length;q++)path.lineTo(hp[q][0],hp[q][1]);path.closePath();shape.holes.push(path)}
-  const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:12});geo.translate(-x0,-y0,0);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,mat))
+ for(const mp of region.clipped.polys){const shape=shapeFromPolygon(mp);if(!shape)continue;
+  validateShapeTriangulation(shape);
+  const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:1});geo.translate(-x0,-y0,0);geo.computeVertexNormals();g.add(new THREE.Mesh(geo,mat))
  }
  if(g.children.length){g.rotation.x=Math.PI;const bb=new THREE.Box3().setFromObject(g);g.position.set(-W/2+x0,H/2-y0,-bb.min.z);segments.push({name:'segment_'+String(segments.length+1).padStart(2,'0'),group:g,w:region.clipped.bounds.w,h:region.clipped.bounds.h,x0,y0,x1,y1})}
 }
