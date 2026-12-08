@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.3.2<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.3.3<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -258,7 +258,10 @@ function validateExtrusionContours(outer,holes){
   for(let i=0;i<ring.length;i++)for(let j=i+1;j<ring.length;j++){
    if(j===i+1||(i===0&&j===ring.length-1))continue;
    if(segmentsCross2D(ring[i],ring[(i+1)%ring.length],ring[j],ring[(j+1)%ring.length],eps))
-    throw Error('Kontur '+(r+1)+' ist selbstüberschneidend oder berührt sich selbst (Kanten '+(i+1)+' und '+(j+1)+').');
+    const a=ring[i],b=ring[(i+1)%ring.length],c=ring[j],d=ring[(j+1)%ring.length];
+     const fmt=p=>'('+p.x.toFixed(9)+', '+p.y.toFixed(9)+')';
+     const len=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
+     throw Error('Kontur '+(r+1)+' ist selbstüberschneidend oder berührt sich selbst (Kanten '+(i+1)+' und '+(j+1)+'). Diagnose: A'+fmt(a)+' → B'+fmt(b)+' ('+len(a,b).toExponential(3)+' mm); C'+fmt(c)+' → D'+fmt(d)+' ('+len(c,d).toExponential(3)+' mm); Toleranz '+eps.toExponential(3)+' mm.');
   }
   if(Math.abs(ringArea2D(ring))<=eps*eps)throw Error('Kontur '+(r+1)+' besitzt keine gültige Fläche.');
  }
