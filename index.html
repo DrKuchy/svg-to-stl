@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.3.6<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.3.7<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -166,20 +166,24 @@ function svgToSolidPolygons(d,scale,curveSegments=96){
   }
  }
  if(!solid.length)return [];
- // Normalisiere jede Konturgruppe durch die Polygon-Boolean-Engine – auch dann,
- // wenn nur eine Außenkontur und einzelne Bohrungen vorhanden sind. Dadurch
- // durchlaufen alle Eingaben denselben Topologiepfad; es gibt keinen ungeprüften
- // Direktpfad mehr, der Rohkonturen an Three.js/Earcut weiterreicht.
  try{
-  const normalizedSolids=polygonClipping.union(...solid);
-  if(!normalizedSolids?.length)return [];
-  if(!cutouts.length)return normalizedSolids;
-  const normalizedCutouts=polygonClipping.union(...cutouts);
-  if(!normalizedCutouts?.length)return normalizedSolids;
-  const result=polygonClipping.difference(normalizedSolids,normalizedCutouts);
-  return result.filter(mp=>mp?.[0]?.length>=4&&mp[0].every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])));
+  // Eine einzelne Materialkontur unverändert an die Boolean-Engine übergeben.
+  // Das vermeidet eine unnötige Union-Operation auf der komplexen Außenkontur.
+  let result=solid.length===1?solid[0]:polygonClipping.union(...solid);
+  if(!result?.length)return [];
+  // Aussparungen einzeln abziehen statt zuerst alle 21 (oder mehr) Konturen
+  // global zu vereinigen. So bleiben getrennte, nahe beieinanderliegende
+  // Aussparungen topologisch unabhängig und erzeugen keine Union-Artefakte.
+  for(let i=0;i<cutouts.length;i++){
+   result=polygonClipping.difference(result,cutouts[i]);
+   if(!result?.length)break;
+  }
+  if(!result?.length)return [];
+  return result.filter(mp=>mp?.[0]?.length>=4&&mp.every(ring=>
+   ring?.length>=4&&ring.every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1]))
+  ));
  }catch(err){
-  throw Error('Die SVG-Konturen konnten geometrisch nicht zuverlässig normalisiert werden. Details: '+err.message);
+  throw Error('Die SVG-Konturen konnten geometrisch nicht zuverlässig verarbeitet werden. Details: '+err.message);
  }
 }
 function cleanRing(ring,clockwise){
