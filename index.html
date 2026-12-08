@@ -29,7 +29,7 @@ footer{padding:0 24px 24px;text-align:center;color:#738196;font-size:12px}
 </style>
 </head>
 <body>
-<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.10<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
+<header><div><h1>SVG <span style="color:#65c5a5">→</span> STL</h1><p>SVG-Konturen importieren, extrudieren und als 3D-Druckdatei exportieren.</p></div><div style="color:#65c5a5;font-weight:700;font-size:13px">BROWSER TOOL · MM · v1.1.11<br><span style="color:#9eacc0;font-size:11px">Aktualisiert: 08.12.2026</span></div></header>
 <main>
 <section class="panel">
 <div class="section-title">1 · SVG-Datei</div>
@@ -142,16 +142,19 @@ function addConnector(name,geo){
  const group=new THREE.Group();group.add(new THREE.Mesh(geo,mat));const item={name,group,w:size.x,h:size.y,isConnector:true};segments.push(item);connectorParts.push(item);bridgeCount++;
 }
 if(joint==='dowel'||joint==='strap'){
- const cuts=new Map(segments.map(s=>[s,[]])),pitch=55,edge=24;
+ const cuts=new Map(segments.map(s=>[s,[]])),pitch=55,edge=24;let jointCountX=0,jointCountY=0;
  const addJoint=(a,b,axis,boundary,center,length)=>{
   if(!a||!b)return;const usable=length-2*edge;if(usable<12)return;const count=Math.max(1,Math.floor(usable/pitch)+1);
   for(let n=0;n<count;n++){
    const along=center-length/2+edge+(count===1?usable/2:n*usable/(count-1));
    const x=axis==='x'?boundary:along,y=axis==='y'?boundary:along,z=depth/2;
+   if(axis==='x')jointCountX++;else jointCountY++;
    if(joint==='dowel'){
     const half=10.4,r=4.2;
-    cuts.get(a).push(worldCylinder(r,half,x+(axis==='x'?-half/2:0),y+(axis==='y'?-half/2:0),z,axis));
-    cuts.get(b).push(worldCylinder(r,half,x+(axis==='x'?half/2:0),y+(axis==='y'?half/2:0),z,axis));
+    // X: a liegt links, b rechts. Y: a liegt oberhalb, b unterhalb der Schnittkante.
+    const signA=axis==='x'?-1:1,signB=-signA;
+    cuts.get(a).push(worldCylinder(r,half,x+(axis==='x'?signA*half/2:0),y+(axis==='y'?signA*half/2:0),z,axis));
+    cuts.get(b).push(worldCylinder(r,half,x+(axis==='x'?signB*half/2:0),y+(axis==='y'?signB*half/2:0),z,axis));
     addConnector('passstift_'+String(connectorParts.length+1).padStart(2,'0'),worldCylinder(3.85,19.8,0,0,0,axis));
    }else{
     const across=16,alongSize=42,recess=1.6;
@@ -168,6 +171,7 @@ if(joint==='dowel'||joint==='strap'){
   if(ix<nx-1)addJoint(a,byCell.get((ix+1)+','+iy),'x',-W/2+(ix+1)*w,H/2-(iy+.5)*h,h);
   if(iy<ny-1)addJoint(a,byCell.get(ix+','+(iy+1)),'y',H/2-(iy+1)*h,-W/2+(ix+.5)*w,w);
  }
+ if(joint==='dowel'&&jointCountY===0)throw Error('Keine oben/unten-Passstiftpositionen gefunden. Die Y-Schnittkanten konnten nicht verarbeitet werden.');
  for(const [seg,cutters] of cuts)subtractFromSegment(seg,cutters);
 }else if(joint!=='none'){throw Error('Diese Verbindungsart ist noch nicht geometrisch verfügbar. Bitte Passstifte oder Rückseiten-Klebeverbinder wählen.')}
 if(connectorParts.length){
